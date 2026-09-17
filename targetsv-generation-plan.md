@@ -232,7 +232,7 @@ word = (r << 24) | (g << 16) | (b << 8) | cx                    # 写回：先�
 | --- | --- | --- | --- |
 | G0 编解码与体检（已落地） | `tsv_codec.py`、`tsv_stats.py`；类表与质心色已定稿；壳那代经 `git show eb91c1b:` 导出到 `_runs/targetsv_gen/baseline_shell/` 作对照；`_runs/` 已入 `.gitignore` | 往返测试；体检报告（json + 投影图 + 剖面图） | 已过：palette 层往返逐字节相等、导出 md5 与源同；报告数字即本文「数据现状」 |
 | G1 无训练基线（已落地） | `synth_patchnn.py`：3D patch `5×7×7`（Y×Z×X）最近邻合成，XZ 金字塔 32→64→128→256。三条实测修正：匹配按 Y 窗口分组锁定绝对高度（不锁则岩体长上天、草长进地下）；最细一级最后一轮只用 3×3×3 中心块投票（整块平均再 argmax 把多孔岩体抹实、少数类投掉）；最粗一级用随机拼布起步（「样本 + 噪声」在 Y 锁定下退化成原位抄样本，逐格一致率 98%）。单卡 11 s 出一张 | `_runs/targetsv_gen/g1/seed1/`：`classes.npy`、`dataset/`、`synth_log.json`（含 `copy_check`：逐格一致率 0.69、随机期望 0.62、占用 IoU 0.25；体统计多数落在样本对半噪声底内，最大连通块占比 0.67 对 0.37、岩 / 草自相关半宽 7 对 9 / 11 是拼布块 8 的痕迹） | **已通过 G3 闭环**：锚点 38785、Place spawned 4005、36 批 converged、控制台零错误——首个「生成画布驱动 Place」里程碑 |
-| G2 扩散 v0（≈1 周） | `train_diffusion.py`、`sample.py`，规格见下节；2D 变体作一次 A/B | 三个 seed 的数据集目录 + 指标对照表 | 指标见「评估」；三份都过 G3 |
+| G2 扩散 v0（脚本已落地，首轮训练进行中） | `train_diffusion.py`（EDM 预条件 3D UNet + 切片坐标通道，规格见下节）、`sample.py`（Heun 采样、整张 256² 直出、导出四件套、对每个训练样本算 copy_check）。烟测：7.5M 参数、batch 8 每步 0.135 s（40k 步 ≈ 1.5 h）、bf16；256² 采样 24 步 6.9 s。首轮 run1 = 样本 + 8 份地形变体共 9 张，40k 步 | 三个 seed 的数据集目录 + 指标对照表 | 指标见「评估」；三份都过 G3；2D 变体的 A/B 留待 run1 结果后 |
 | G3 编辑器闭环（已落地，每候选 ≈25 s 桥链 + 编辑器关开） | `tsv_codec.py export`、`switch_dataset.py`、`editor_gate.ps1` | 计数 + 截图 + 控制台快照 + `<label>.gate_report.json` | 样本基线（编辑器 @9d099bf）：锚点 36530、spawned 3879、36 批 converged；见「编辑器闭环」 |
 
 ## G2 模型与训练规格
