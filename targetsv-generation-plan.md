@@ -231,9 +231,9 @@ word = (r << 24) | (g << 16) | (b << 8) | cx                    # 写回：先�
 | 阶段 | 内容 | 产出 | 判据 |
 | --- | --- | --- | --- |
 | G0 编解码与体检（已落地） | `tsv_codec.py`、`tsv_stats.py`；类表与质心色已定稿；壳那代经 `git show eb91c1b:` 导出到 `_runs/targetsv_gen/baseline_shell/` 作对照；`_runs/` 已入 `.gitignore` | 往返测试；体检报告（json + 投影图 + 剖面图） | 已过：palette 层往返逐字节相等、导出 md5 与源同；报告数字即本文「数据现状」 |
-| G1 无训练基线（≈1–2 天） | `synth_patchnn.py`：3D patch `5×7×7`（Y×Z×X）最近邻合成，金字塔只在 XZ 降采样 32→64→128→256 | 一份生成数据集目录 | 通过 G3 闭环一次——**首个「生成画布驱动 Place」里程碑** |
+| G1 无训练基线（已落地） | `synth_patchnn.py`：3D patch `5×7×7`（Y×Z×X）最近邻合成，XZ 金字塔 32→64→128→256。三条实测修正：匹配按 Y 窗口分组锁定绝对高度（不锁则岩体长上天、草长进地下）；最细一级最后一轮只用 3×3×3 中心块投票（整块平均再 argmax 把多孔岩体抹实、少数类投掉）；最粗一级用随机拼布起步（「样本 + 噪声」在 Y 锁定下退化成原位抄样本，逐格一致率 98%）。单卡 11 s 出一张 | `_runs/targetsv_gen/g1/seed1/`：`classes.npy`、`dataset/`、`synth_log.json`（含 `copy_check`：逐格一致率 0.69、随机期望 0.62、占用 IoU 0.25；体统计多数落在样本对半噪声底内，最大连通块占比 0.67 对 0.37、岩 / 草自相关半宽 7 对 9 / 11 是拼布块 8 的痕迹） | **已通过 G3 闭环**：锚点 38785、Place spawned 4005、36 批 converged、控制台零错误——首个「生成画布驱动 Place」里程碑 |
 | G2 扩散 v0（≈1 周） | `train_diffusion.py`、`sample.py`，规格见下节；2D 变体作一次 A/B | 三个 seed 的数据集目录 + 指标对照表 | 指标见「评估」；三份都过 G3 |
-| G3 编辑器闭环（每候选 ≈10 min） | `export_dataset.py`、`switch_dataset.py`、`editor_gate.ps1` | 计数 + 截图 + 控制台快照 | 见「编辑器闭环」 |
+| G3 编辑器闭环（已落地，每候选 ≈25 s 桥链 + 编辑器关开） | `tsv_codec.py export`、`switch_dataset.py`、`editor_gate.ps1` | 计数 + 截图 + 控制台快照 + `<label>.gate_report.json` | 样本基线（编辑器 @9d099bf）：锚点 36530、spawned 3879、36 批 converged；见「编辑器闭环」 |
 
 ## G2 模型与训练规格
 
@@ -270,7 +270,7 @@ provenance: json.generator = "targetsv_gen/<model>@<ckpt_hash> seed=<n>"
 | 列结构 | 列顶直方图、每列占用层数、多段列占比 | 峰在 12–14；均值 ≈ 7.7 层；多段列 ≈ 57% |
 | XZ 尺度 | 岩 / 草投影自相关半宽；岩带宽度（2 × 距离变换 p50）；连通块尺寸分布 | 半宽 9 / 11 格（对半相对差 35% / 12%）；岩带 p50 10 格；岩体应连成大网 |
 | 多样性 / 抄袭 | 生成 3D patch → 样本最近邻距离；样本 patch → 生成最近邻距离 | 前者 p50 > 0（不逐字复制）、后者 p90 有界（覆盖样本模式） |
-| 消费端等价 | 桥读 `live_anchor_count`；Place 首轮 `spawned` | 与**同一编辑器版本**下样本画布的读数同量级；先用样本画布跑一遍取基线，不背旧数字 |
+| 消费端等价 | 桥读 `live_anchor_count`；Place 首轮 `spawned` | 与**同一编辑器版本**下样本画布的读数同量级；先用样本画布跑一遍取基线，不背旧数字（编辑器 @9d099bf 实测：36530 / 3879；G1 seed1：38785 / 4005） |
 
 ## 编辑器闭环（G3）
 
@@ -278,7 +278,7 @@ provenance: json.generator = "targetsv_gen/<model>@<ckpt_hash> seed=<n>"
 `-e` 编辑器与 `--check-only` 解析门；编辑器单实例，先关后开；同会话内连续 Place 互相污染、
 Clear All 会清出腐坏态——**每个候选画布一台全新编辑器**。
 
-1. 导出：`export_dataset.py` 把类别场写成数据集目录 `_runs/targetsv_gen/<run_id>/dataset/`。
+1. 导出：`tsv_codec.py export`（`export_dataset()`，原计划的独立 `export_dataset.py` 并入 codec）把类别场写成数据集目录 `_runs/targetsv_gen/<run_id>/dataset/`。
    json 以样本的 `target_sv_point_cloud.json` 为模板，只改 `generator`、`source_*`、
    `non_empty_voxel_count`、`triangle_count`；路径键指向目录内同名文件。`TargetSVLoader`
    要求 `DATASET_FRAME_KEYS` 六键与 `DATASET_PATH_KEYS` 三键齐全，
@@ -302,8 +302,12 @@ node tools/editor_bridge_probe.js call_method '{"path":"SPA","method":"_run_plac
 node tools/editor_bridge_probe.js screenshot '{"path":"_runs/targetsv_gen/<run_id>/place.png"}'
 ```
 
-   第四步返回里取 `live_anchor_count`；第五步返回字典里取 `spawned`（若 `StringName` 实参
-   封送失败，退回 `_place_from_inspector` 并从控制台读计数）。
+   `editor_gate.ps1` 就是这条链的自动化：`call_method` 的返回是 `str(Dictionary)` 字符串，
+   `live_anchor_count` 与 `spawned` 用正则从里面取；`_run_placement_step` 经桥传 `["Place"]`
+   字符串可落成 `StringName`（已验证，`_place_from_inspector` 只作兜底）；Place 的返回串含
+   `placed_object_ids` 全表（84 KB），报告里截到 1500 字符。实测时序：桥在启动后约 7 s 应答，
+   再等 10 s 让场景与 SPA 就绪，Anchors / Score / Place 各 0.3 / 0.4 / 0.7 s。
+   ⚠ PowerShell 5.1 传给 node 的 JSON 必须把双引号转义成 `\"`，否则 node 收到 `{path:SPA,...}`。
 6. 通过：锚点数与 Place `spawned` 与样本画布基线同量级，六个资产都有 valid 候选，截图里能
    看到岩体与草毯的布局被放置结果跟随。阶段一**不**要求放置结果在场景意义上合理——无条件
    画布的岩体不会落在陡坡上，这是阶段二的事。
@@ -317,7 +321,7 @@ tools/targetsv_gen/
   synth_patchnn.py    # G1 无训练基线（3D patch）
   train_diffusion.py  # G2 训练（3D UNet 主线，--variant 2d 作消融）
   sample.py           # G2 采样：seed、尺寸、MultiDiffusion 开关
-  export_dataset.py   # 类别场 → 数据集目录（四文件）
+  tsv_codec.py export # 类别场 → 数据集目录（四文件）：并入 codec 的子命令，无独立文件
   switch_dataset.py   # 数据集目录 → assets/target_sv/，覆盖前校验九个键并备份当前四件套
   editor_gate.ps1     # 关旧编辑器 → 开新编辑器 → 桥链 → 计数与截图
 _runs/targetsv_gen/<run_id>/   # 权重、样本、报告、数据集；G0 时加入 .gitignore
@@ -357,8 +361,8 @@ _runs/targetsv_gen/<run_id>/   # 权重、样本、报告、数据集；G0 时�
 - **闭环成本**：每候选一台新编辑器，几分钟一档；候选要攒批跑，不要逐个试。
 - **与 S0+ 先验分的关系**：画布先验与打分先验同时存在时会重复计票；等 S0+ 落地时定加权，
   阶段一不处理。
-- **`StringName` 实参**：`_run_placement_step` 经桥传字符串能否落成 `StringName` 未验证；
-  失败则改读控制台。
+- **`StringName` 实参**：已验证可行（G3 实测，见「编辑器闭环」）；未决的只剩 `capture_camera`
+  位姿参数不生效（已知），截图只能是编辑器当前视角。
 - **注入方式未验证**：阶段二拼接条件是否会在大片均匀区被 GroupNorm 洗掉，只有做出来才知道；
   判据与替换项见「与 SPADE 的对照」。
 - **参考输入与单样本冲突**：只有一张画布时「参考」与「训练集」是同一样本，风格码学不出可分的
