@@ -37,7 +37,8 @@ The two live scene files remain with their runtime assets:
 | File | Purpose |
 | --- | --- |
 | [`auto-volume-base-class-plan.md`](auto-volume-base-class-plan.md) | Shared `AutoVolume` base-class plan |
-| [`../voxel-asset-matching-scaling-plan.md`](../voxel-asset-matching-scaling-plan.md) | 高维体素 × 多资产匹配扩展：感受野聚合 vs 深度学习（按用户要求存仓库根目录） |
+| [`../voxel-asset-matching-scaling-plan.md`](../voxel-asset-matching-scaling-plan.md) | 高维体素 × 多资产匹配扩展：感受野聚合 vs 深度学习；附 `TargetSV` 的 ControlNet 式定位、先验来源、训练路线与布局生成模型对照（按用户要求存仓库根目录） |
+| [`../targetsv-generation-plan.md`](../targetsv-generation-plan.md) | `TargetSV` 生成计划阶段一：无监督无条件生成——画布体检数据、K 类离散表示、方案对比、G0–G3 里程碑、编辑器闭环验收与后续条件阶段接口；附与 SPADE 的对照（参考输入与 `TargetSV` 的角色）（仓库根目录） |
 
 Four plans previously listed here were deleted along with the work they described and are
 **not** being recreated: `ui-click-test-plan.md`, `gpu-direct-rendering-plan.md`,
