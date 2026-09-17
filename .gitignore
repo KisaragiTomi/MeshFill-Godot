@@ -54,3 +54,6 @@ tools/godot-mcp-bridge/
 
 # TargetSV 生成实验产物（权重 / 样本 / 报告 / 数据集），不入库
 _runs/
+
+# hython 批量导出的 TargetSV 变体 FBX 暂存区（每份 37 MB，导入成四件套后即可删），不入库
+assets/target_sv/samples/

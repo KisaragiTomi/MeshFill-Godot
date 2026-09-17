@@ -28,8 +28,10 @@ function sendRequest(method, params, timeoutMs = 30000) {
 async function main() {
   const method = process.argv[2];
   const params = process.argv[3] ? JSON.parse(process.argv[3]) : {};
+  // optional 4th arg: per-call timeout in ms (long editor-side jobs such as an FBX -> TargetSV bake)
+  const timeoutMs = process.argv[4] ? parseInt(process.argv[4], 10) : 30000;
   try {
-    const r = await sendRequest(method, params);
+    const r = await sendRequest(method, params, timeoutMs);
     console.log(JSON.stringify(r, null, 2));
   } catch (e) {
     console.error('ERROR:', e.message);
