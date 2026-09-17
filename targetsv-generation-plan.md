@@ -243,7 +243,7 @@ train_crop: [24, 64, 64]             # 全 Y，XZ 裁剪 64 ≈ 2.5 倍自相关
 augment: dihedral8_xz + random_crop  # 只在 XZ 平面旋转 / 翻转，Y 不动
 unet3d: base 32, mults [1, 2, 4], Y 降采样 24→12→6，GroupNorm + SiLU，无全局 attention   # 全卷积才能铺 256²
 objective: EDM 预条件 + 加权 v 预测, sigma ~ lognormal(-1.2, 1.2)
-loss_weight: 逐类反频率上限 4×       # 草与树冠合计不到 10%，不加权会被岩与空吞掉
+loss_weight: 均匀                      # ⚠ 逐体素按类反频率加权（原计划上限 4×）已实测否决：对扩散回归它等价于把训练分布改成「岩 3.4×、草 4×」，run1 第 14k 步采样占用 58% 对样本 24%、岩 85 万格对 35 万格。少数类是否消失改用采样后类占比判，不靠加权
 steps: 40k–80k, batch 8–16, AdamW 2e-4, EMA 0.999
 sampling: Heun 40–64 步；先 XZ 全卷积直出 (24, 256, 256)，出现边缘或周期伪影再切 MultiDiffusion（XZ 窗 64、步幅 32）
 decode: 逐体素 argmax → 类 id → 查表 → rgba8 / r8
@@ -252,7 +252,7 @@ provenance: json.generator = "targetsv_gen/<model>@<ckpt_hash> seed=<n>"
 
 - 参数量约 10–20 M；`(6, 24, 64, 64)` 的 batch 16 在 12 GB 内，单卡训练两到六小时，
   `(24, 256, 256)` 采样以秒计。
-- argmax 出椒盐噪声时**先怀疑损失权重**，不要上中值或形态学滤波：草毯是 1 格抖动、岩体
+- argmax 出椒盐噪声时**先怀疑训练步数与采样步数**，不要上中值或形态学滤波：草毯是 1 格抖动、岩体
   38% 的游程只有 1 格，滤波会把「像样本」滤成「不像样本」。判据是局部密度方差与样本对照。
 - 类不平衡的另一头：树冠只有 5.5k 体素，模型可能干脆不生成；「slice 14–19 有无树冠」列为
   单独指标。
