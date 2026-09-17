@@ -102,14 +102,25 @@ def load_meta(json_path: Path) -> dict:
     return json.loads(Path(json_path).read_text(encoding="utf-8"))
 
 
+def dataset_buffer_paths(meta: dict, json_path: Path, prefer_sibling: bool = True) -> dict:
+    """三个缓冲的实际路径。离线工具的数据集目录是自包含的：json 同目录下若存在同名文件，优先取它
+    （从 git 历史导出的旧数据集 json 里写的仍是 res://，不这样做会读回仓库里的现行文件）；
+    否则按 loader 口径解析。"""
+    base = Path(json_path).resolve().parent
+    out = {}
+    for key in PATH_KEYS:
+        value = str(meta[key])
+        sibling = base / Path(value).name
+        out[key] = sibling if (prefer_sibling and sibling.exists()) else resolve_dataset_path(value, base)
+    return out
+
+
 def read_buffers(meta: dict, json_path: Path):
     """返回 (frame, words uint32[N], collision uint8[N])，尺寸按 json 校验。"""
     frame = Frame(meta)
-    base = Path(json_path).resolve().parent
-    visual_path = resolve_dataset_path(str(meta["visual_path"]), base)
-    collision_path = resolve_dataset_path(str(meta["collision_path"]), base)
-    raw = np.fromfile(visual_path, dtype=np.uint8)
-    col = np.fromfile(collision_path, dtype=np.uint8)
+    paths = dataset_buffer_paths(meta, json_path)
+    raw = np.fromfile(paths["visual_path"], dtype=np.uint8)
+    col = np.fromfile(paths["collision_path"], dtype=np.uint8)
     if raw.size != frame.voxel_count * 4:
         raise ValueError("visual 字节数 %d != voxel_count*4 %d" % (raw.size, frame.voxel_count * 4))
     if col.size != frame.voxel_count:
@@ -347,12 +358,13 @@ def cmd_roundtrip(args) -> int:
     json_path = Path(args.dir) / META_NAME
     meta = load_meta(json_path)
     frame, words, col = read_buffers(meta, json_path)
-    base = json_path.resolve().parent
+    paths = dataset_buffer_paths(meta, json_path)
     out_root = Path(args.out)
     out_root.mkdir(parents=True, exist_ok=True)
     report = {"dir": str(Path(args.dir)), "texture_size": frame.texture_size, "slice_count": frame.slice_count,
-              "source_md5": {VISUAL_NAME: md5_file(resolve_dataset_path(meta["visual_path"], base)),
-                             COLLISION_NAME: md5_file(resolve_dataset_path(meta["collision_path"], base))}}
+              "source_paths": {k: str(v) for k, v in paths.items()},
+              "source_md5": {VISUAL_NAME: md5_file(paths["visual_path"]),
+                             COLLISION_NAME: md5_file(paths["collision_path"])}}
     failures = []
 
     # 1. 灰岩字节判据：任取一个 rock 体素，落盘四字节必须是 [255, 84, 84, 84]
@@ -362,7 +374,7 @@ def cmd_roundtrip(args) -> int:
         failures.append("no rock voxel found")
     else:
         idx = int(np.flatnonzero(rock)[0])
-        raw = np.fromfile(resolve_dataset_path(meta["visual_path"], base), dtype=np.uint8)[idx * 4: idx * 4 + 4].tolist()
+        raw = np.fromfile(paths["visual_path"], dtype=np.uint8)[idx * 4: idx * 4 + 4].tolist()
         report["grey_voxel_bytes"] = raw
         if raw != GREY_VOXEL_BYTES:
             failures.append("grey voxel bytes %s != %s" % (raw, GREY_VOXEL_BYTES))
@@ -409,7 +421,7 @@ def cmd_roundtrip(args) -> int:
     Frame(exported_meta)
 
     # 5. preview 软对照：与磁盘 png 逐像素比（导入器用的是量化前的浮点色，允许 ±1）
-    png_on_disk = read_png_rgba(resolve_dataset_path(meta["preview_path"], base))
+    png_on_disk = read_png_rgba(paths["preview_path"])
     if png_on_disk is None:
         report["preview_compare"] = "skipped (PIL unavailable)"
     else:
