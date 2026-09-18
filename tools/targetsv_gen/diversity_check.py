@@ -35,7 +35,10 @@ def main(argv=None) -> int:
     for d in args.datasets:
         paths.extend(sorted(glob.glob(d)) or [d])
     paths = [p for p in paths if (Path(p) / C.META_NAME).exists() or Path(p).suffix == ".json"]
-    grids = {Path(p).name if Path(p).suffix != ".json" else Path(p).parent.name: load(p) for p in paths}
+    def label(p: str) -> str:
+        q = Path(p) if Path(p).suffix != ".json" else Path(p).parent
+        return q.parent.name if q.name == "dataset" else q.name   # 生成目录的叶子都叫 dataset，取上一级名
+    grids = {label(p): load(p) for p in paths}
     names = list(grids)
     first = grids[names[0]]
     p = np.bincount(first.ravel(), minlength=C.CLASS_DECODE.shape[0]) / first.size

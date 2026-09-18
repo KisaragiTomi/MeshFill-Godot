@@ -82,6 +82,14 @@ $report = [ordered]@{ started = (Get-Date).ToString("s"); names = $Names; sample
 
 try {
     if ($Names.Count -eq 0) { throw "nothing to import (no staged FBX without a baked dataset)" }
+    # A stale .fbx.import sidecar from an earlier session makes the wait below pass immediately
+    # while the editor is still re-importing the overwritten FBX in the background; the bake then
+    # reads the OLD cached geometry with the NEW height map (2026-09-18: 3 of 8 variants came out
+    # with rock smeared across all slices). Delete the sidecars first so the wait is real.
+    foreach ($name in $Names) {
+        $stale = Join-Path $staging ("{0}\targetsv_{0}.fbx.import" -f $name)
+        if (Test-Path $stale) { Remove-Item $stale -Force }
+    }
     $killed = Stop-MeshFillEditors
     Start-Sleep -Seconds 2
     if (Test-Path $lock) { Remove-Item $lock -Force -ErrorAction SilentlyContinue }
@@ -158,11 +166,15 @@ try {
             foreach ($f in $four) { Copy-Item (Join-Path $repo "assets\target_sv\$f") (Join-Path $dst $f) -Force }
             if (Test-Path $heightPng) { Copy-Item $heightPng (Join-Path $dst "height.png") -Force }
             $entry.dataset = $dst
+            # Y-alignment self check: rock in the sky band / grass underground = wrong height map
+            $align = & python tools/targetsv_gen/align_check.py $dst | Out-String
+            try { $a = $align | ConvertFrom-Json; $entry.sky_rock_fraction = $a.sky_rock_fraction; $entry.misaligned = [bool]$a.misaligned } catch { $entry.misaligned = $null }
+            if ($entry.misaligned) { $report.failures += "$name : misaligned (sky rock $($entry.sky_rock_fraction))" }
         } else {
             $report.failures += "$name : $($entry.error) $($entry.reason)"
         }
         $report.samples[$name] = $entry
-        Write-Host ("[import] {0} ok={1} voxels={2} tris={3} {4}s" -f $name, $entry.ok, $entry.non_empty_voxel_count, $entry.used_triangle_count, $entry.seconds)
+        Write-Host ("[import] {0} ok={1} voxels={2} tris={3} {4}s misaligned={5}" -f $name, $entry.ok, $entry.non_empty_voxel_count, $entry.used_triangle_count, $entry.seconds, $entry.misaligned)
     }
 } catch {
     $report.failures += $_.Exception.Message
