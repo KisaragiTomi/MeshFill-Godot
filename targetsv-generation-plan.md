@@ -232,7 +232,7 @@ word = (r << 24) | (g << 16) | (b << 8) | cx                    # 写回：先�
 | --- | --- | --- | --- |
 | G0 编解码与体检（已落地） | `tsv_codec.py`、`tsv_stats.py`；类表与质心色已定稿；壳那代经 `git show eb91c1b:` 导出到 `_runs/targetsv_gen/baseline_shell/` 作对照；`_runs/` 已入 `.gitignore` | 往返测试；体检报告（json + 投影图 + 剖面图） | 已过：palette 层往返逐字节相等、导出 md5 与源同；报告数字即本文「数据现状」 |
 | G1 无训练基线（已落地） | `synth_patchnn.py`：3D patch `5×7×7`（Y×Z×X）最近邻合成，XZ 金字塔 32→64→128→256。三条实测修正：匹配按 Y 窗口分组锁定绝对高度（不锁则岩体长上天、草长进地下）；最细一级最后一轮只用 3×3×3 中心块投票（整块平均再 argmax 把多孔岩体抹实、少数类投掉）；最粗一级用随机拼布起步（「样本 + 噪声」在 Y 锁定下退化成原位抄样本，逐格一致率 98%）。单卡 11 s 出一张 | `_runs/targetsv_gen/g1/seed1/`：`classes.npy`、`dataset/`、`synth_log.json`（含 `copy_check`：逐格一致率 0.69、随机期望 0.62、占用 IoU 0.25；体统计多数落在样本对半噪声底内，最大连通块占比 0.67 对 0.37、岩 / 草自相关半宽 7 对 9 / 11 是拼布块 8 的痕迹） | **已通过 G3 闭环**：锚点 38785、Place spawned 4005、36 批 converged、控制台零错误——首个「生成画布驱动 Place」里程碑 |
-| G2 扩散 v0（脚本已落地，首轮训练进行中） | `train_diffusion.py`（EDM 预条件 3D UNet + 切片坐标通道，规格见下节）、`sample.py`（Heun 采样、整张 256² 直出、导出四件套、对每个训练样本算 copy_check）。烟测：7.5M 参数、batch 8 每步 0.135 s（40k 步 ≈ 1.5 h）、bf16；256² 采样 24 步 6.9 s。首轮 run1 = 样本 + 8 份地形变体共 9 张，40k 步 | 三个 seed 的数据集目录 + 指标对照表 | 指标见「评估」；三份都过 G3；2D 变体的 A/B 留待 run1 结果后 |
+| G2 扩散 v0（脚本已落地，首轮训练进行中） | `train_diffusion.py`（EDM 预条件 3D UNet + 切片坐标通道，规格见下节）、`sample.py`（Heun 采样、整张 256² 直出、导出四件套、对每个训练样本算 copy_check）。烟测：7.5M 参数、batch 8 每步 0.135 s（40k 步 ≈ 1.5 h）、bf16；256² 采样 24 步 6.9 s。训练集 = 样本 + 8 份地形变体共 9 张，40k 步。run1（逐类加权）与 run2（训练集含 3 份 Y 错位变体）先后作废，run3 为干净数据从零训 | 三个 seed 的数据集目录 + 指标对照表 | 指标见「评估」；三份都过 G3；2D 变体的 A/B 留待 run1 结果后 |
 | G3 编辑器闭环（已落地，每候选 ≈25 s 桥链 + 编辑器关开） | `tsv_codec.py export`、`switch_dataset.py`、`editor_gate.ps1` | 计数 + 截图 + 控制台快照 + `<label>.gate_report.json` | 样本基线（编辑器 @9d099bf）：锚点 36530、spawned 3879、36 批 converged；见「编辑器闭环」 |
 
 ## G2 模型与训练规格
@@ -340,7 +340,7 @@ _runs/targetsv_gen/<run_id>/   # 权重、样本、报告、数据集；G0 时�
 | 四 配对数据 | 定义 `SceneSV → TargetSV` 退化算子（降采样 + 量化 + 类表），Place 结果盖章后退化成画布 | 训练对（可实现的画布, 放置结果）；退化算子也回答「画布该多粗」 |
 | 参考输入（风格） | 编码一张参考画布或盖章后退化的场景为全局 / 分区风格码，与噪声一起进生成器 | 只管风格不碰布局；多样本之后才有意义，单样本阶段「风格」与「样本」无从区分 |
 | 受控噪声 | 执行器加带种子的抖动入口，使同画布可出不同放置 | 属扩展方案 S0+ 先验分的接法；本文只记接口，不实现 |
-| 数据扩充（已落地） | `gen_terrains.py` 造高度图（warp = 样本域扭曲 + 二面体；spectral = 频谱合成 + 直方图匹配，beta 按陡坡占比自适应）→ `export_samples.py --terrain --regions`（hython 换 `attribfrommap2` 的高度图、重摆四个树草球、换 scatter 种子，导 FBX 到 `assets/target_sv/samples/<name>/`，gitignore）→ `import_samples.ps1`（一台新编辑器，桥调 `import_target_sv_from_fbx(fbx, {height_texture})`，四件套 + `height.png` 落 `_runs/targetsv_gen/samples/<name>/`，末尾还原样本画布） | ⚠ 只换 scatter 种子不是新样本：岩体主体 = 地形陡坡（hip 里 `dot = N·up` 过样条后 `> 0.5` 才生岩），树草由四个手摆球限定，实测种子变体与样本逐格一致率 0.98。多样性杠杆是换地形；hython 每份 2–7 s、编辑器 bake 每份 3–9 s。多样本时训练配方不变，只是裁剪来源多了 |
+| 数据扩充（已落地） | `gen_terrains.py` 造高度图（warp = 样本域扭曲 + 二面体；spectral = 频谱合成 + 直方图匹配，beta 按陡坡占比自适应）→ `export_samples.py --terrain --regions`（hython 换 `attribfrommap2` 的高度图、重摆四个树草球、换 scatter 种子，导 FBX 到 `assets/target_sv/samples/<name>/`，gitignore）→ `import_samples.ps1`（一台新编辑器，桥调 `import_target_sv_from_fbx(fbx, {height_texture})`，四件套 + `height.png` 落 `_runs/targetsv_gen/samples/<name>/`，末尾还原样本画布） | ⚠ 只换 scatter 种子不是新样本：岩体主体 = 地形陡坡（hip 里 `dot = N·up` 过样条后 `> 0.5` 才生岩），树草由四个手摆球限定，实测种子变体与样本逐格一致率 0.98。多样性杠杆是换地形；hython 每份 2–7 s、编辑器 bake 每份 3–9 s。⚠ 覆盖过的 FBX 必须先删旧 `.fbx.import` 旁车再 bake，否则读到编辑器缓存的旧几何配新高度图（3/8 份曾错位）；每份 bake 后 `align_check.py` 自检天空带岩体占比与草的最低切片。多样本时训练配方不变，只是裁剪来源多了 |
 
 ## 风险与开放问题
 
@@ -357,6 +357,8 @@ _runs/targetsv_gen/<run_id>/   # 权重、样本、报告、数据集；G0 时�
 - **3D 训练迭代慢一档**：一次实验数小时，配方探索用 2D 变体先筛，主线结论只认 3D。
 - **两代数据并存**：工作区的实心体数据未提交，HEAD 是壳；任何按 HEAD 读数据的脚本或记忆都会
   把靶描述成壳。G0 的报告显式打印数据文件哈希与非空数，避免拿错代。
+- **训练数据先过 Y 对齐自检**：错位的画布（岩体逐切片平坦、草在地下）混进训练集后，生成物会把岩体
+  抹匀到 24 层，症状像「坐标通道失效」；`align_check.py` 是训练前的硬门，见「后续阶段」数据扩充行。
 - **评估阈值是暂定的**：对半校准只给噪声底，两倍是经验值，G2 三个 seed 出来后校准。
 - **网格锁死**：生成器能在 XZ 上铺任意尺寸，但 `TargetSV` 与 SPA 的 `256×256×24` 框架改一项
   就要全套重烘。阶段一只出固定框架；更大画布是网格问题，不在本文范围。
