@@ -16,6 +16,11 @@
     powershell -ExecutionPolicy Bypass -File tools/targetsv_gen/editor_gate.ps1 `
         -Dataset _runs/targetsv_gen/g1/seed1/dataset -RunDir _runs/targetsv_gen/g1/seed1 -Label g1s1
     powershell -ExecutionPolicy Bypass -File tools/targetsv_gen/editor_gate.ps1 -Restore -Label sample
+
+  Own-terrain evaluation (each canvas is shown and placed on the terrain its json records in
+  source_height; the scene rebuilds its Terrain mesh from that height map):
+    powershell -ExecutionPolicy Bypass -File tools/targetsv_gen/editor_gate.ps1 -Eval `
+        -Dataset _runs/targetsv_gen/samples/seed4 -RunDir _runs/targetsv_gen/samples/seed4/gate_eval -Label s4
 #>
 [CmdletBinding()]
 param(
@@ -25,14 +30,31 @@ param(
     [string]$Label = "gate",
     [switch]$KeepOpen,
     [int]$PingTimeoutSec = 240,
-    [int]$SettleSec = 10
+    [int]$SettleSec = 10,
+    [switch]$Eval,                      # use scenes/targetsv-eval/targetsv-eval.tscn (own terrain)
+    [string]$OrientationCheck = ""      # res:// height map to compare against the reference terrain mesh
 )
 
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $PSCommandPath))
 Set-Location $repo
 $godot = 'D:\.aidata\Godot\godot-source\bin\godot.windows.editor.x86_64.console.exe'
-$scenePath = 'res://scenes/placement-score-3d/placement-score-3d.tscn'
+$baseScene = 'res://scenes/placement-score-3d/placement-score-3d.tscn'
+$scenePath = if ($Eval) { 'res://scenes/targetsv-eval/targetsv-eval.tscn' } else { $baseScene }
+
+function Get-EditStateName([string]$resPath) {
+    # Godot names per-scene editor state "<file>-editstate-<md5 of res path>.cfg"
+    $md5 = [System.Security.Cryptography.MD5]::Create()
+    $hash = -join ($md5.ComputeHash([Text.Encoding]::UTF8.GetBytes($resPath)) | ForEach-Object { $_.ToString('x2') })
+    return ("{0}-editstate-{1}.cfg" -f [IO.Path]::GetFileName($resPath), $hash)
+}
+if ($Eval) {
+    # give the eval scene the base scene's editor camera so screenshots are comparable
+    $editorDir = Join-Path $repo '.godot\editor'
+    $src = Join-Path $editorDir (Get-EditStateName $baseScene)
+    $dst = Join-Path $editorDir (Get-EditStateName $scenePath)
+    if ((Test-Path $src) -and -not (Test-Path $dst)) { Copy-Item $src $dst }
+}
 $lock = Join-Path $env:APPDATA 'Godot\app_userdata\MeshFill-Godot\editor_instance.lock'
 $runDirAbs = Join-Path $repo $RunDir
 New-Item -ItemType Directory -Force $runDirAbs | Out-Null
@@ -42,7 +64,7 @@ $reportPath = Join-Path $runDirAbs ("{0}.gate_report.json" -f $Label)
 $shotRel = ("{0}/{1}.place.png" -f $RunDir.Replace('\', '/'), $Label)
 
 $report = [ordered]@{
-    label = $Label; dataset = $Dataset; restore = [bool]$Restore; started = (Get-Date).ToString("s")
+    label = $Label; dataset = $Dataset; restore = [bool]$Restore; scene = $scenePath; started = (Get-Date).ToString("s")
     steps = [ordered]@{}; ok = $false; failures = @()
 }
 
@@ -137,6 +159,18 @@ try {
     $report.steps.open_scene = $current
     if ($current -ne $scenePath) { throw "placement scene not open: $current" }
 
+    if ($Eval) {
+        # which height map the Terrain was rebuilt from (or why it fell back to the reference mesh)
+        $tr = Invoke-Bridge 'call_method' '{"path":"DemoSetup/Terrain","method":"terrain_report"}'
+        $report.steps.terrain = if ($tr -and $tr.result) { $tr.result.return } else { "no response" }
+        $report.terrain_source = if ($tr -and $tr.result) { [regex]::Match([string]$tr.result.return, '"source"\s*:\s*"([^"]*)"').Groups[1].Value } else { $null }
+        $report.terrain_fallback = if ($tr -and $tr.result) { ([string]$tr.result.return) -match '"fallback"\s*:\s*true' } else { $null }
+        if ($OrientationCheck) {
+            $oc = Invoke-Bridge 'call_method' ('{"path":"DemoSetup/Terrain","method":"compare_with_reference","args":["' + $OrientationCheck + '"]}')
+            $report.steps.orientation_check = if ($oc -and $oc.result) { $oc.result.return } else { "no response" }
+        }
+    }
+
     # 6. bridge chain (no-arg or string-arg calls only; vector args cannot be marshalled)
     $report.steps.anchors = Invoke-SpaMethod '_generate_anchors_from_inspector' $null
     $report.steps.score = Invoke-SpaMethod '_score_from_inspector' $null
@@ -160,7 +194,13 @@ try {
     }
     $report.steps.place = $place
 
-    # 7. screenshot of the 3D viewport
+    # 7. screenshot of the 3D viewport. An idle, unfocused editor does not redraw on its own, so
+    # the viewport texture can still hold the first frame after the scene switch (default camera,
+    # no placed instances). Change the selection to force a redraw, then give it time to render.
+    Invoke-Bridge 'select_node' '{"path":"SPA"}' | Out-Null
+    Start-Sleep -Milliseconds 800
+    Invoke-Bridge 'deselect_all' '{}' | Out-Null
+    Start-Sleep -Seconds 2
     $shot = Invoke-Bridge 'screenshot' ('{"path":"res://' + $shotRel + '"}')
     $report.steps.screenshot = if ($shot -and $shot.result) { $shot.result } else { @{ error = "no response" } }
 
