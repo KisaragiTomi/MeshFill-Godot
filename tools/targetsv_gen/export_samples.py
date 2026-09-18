@@ -4,15 +4,19 @@ r"""用 hython 批量从 H_TargetSceneVoxel.hip 导出 TargetSV 变体 FBX（数
 hip 的结构（2026-09-17 体检）：地形来自 `attribfrommap2` 读 scene_height_0_1.png，岩体是
 `file1`（geo/cliff_01.FBX）拷到 `scatter3` 的散布点上再经 `pointsfromvolume1` 体积采样，树 / 草是
 `scatter1` / `scatter2` 的密度散布；`rop_fbx1` 导出 `attribwrangle7` 的输出。三个 scatter 的 seed
-现值都是 0，`npts` 分别 291 / 74438 / 100。变体 = 换种子（可选：按范围随机 npts），地形不动，
-所以导入时沿用同一张高度图。
+现值都是 0，`npts` 分别 291 / 74438 / 100。
+
+⚠ 只换 scatter 种子不产生新样本（与样本逐格一致率 0.98）：岩体主体由地形陡坡决定。正式用法是
+`--terrain`（换成 gen_terrains.py 写的 height_<name>.png）加 `--regions`（重摆四个树草区域球），
+导入时用同一张变体高度图减地形。
 
 每份变体写到 `assets/target_sv/samples/<name>/targetsv_<name>.fbx`（gitignore 的暂存区，必须在
-res:// 下，编辑器启动扫描时才会导入它），并追加 manifest.json（种子、npts、hip 哈希、导出耗时）。
+res:// 下，编辑器启动扫描时才会导入它），并更新 manifest.json 的该条目（种子、npts、hip 哈希、
+导出耗时、所用高度图）；gen_terrains.py 写的 `terrain` 溯源字典保持不动。
 
 用法：
-  python tools/targetsv_gen/export_samples.py --seeds 1-8
-  python tools/targetsv_gen/export_samples.py --seeds 9,10 --rocks 60-140 --trees 150-450
+  python tools/targetsv_gen/export_samples.py --seeds 1-8 --terrain --regions
+  python tools/targetsv_gen/export_samples.py --seeds 9,10 --terrain --regions --rocks 60-140
 """
 from __future__ import annotations
 
@@ -61,7 +65,7 @@ amap = g.node("attribfrommap2")
 default_map = amap.parm("filename").eval()
 for job in jobs["variants"]:
     # 地形：有变体高度图就换上（岩体主体由地形陡坡决定，换地形才有新布局）
-    amap.parm("filename").set(job.get("terrain") or default_map)
+    amap.parm("filename").set(job.get("terrain_png") or default_map)
     amap.parm("reload").pressButton()
     # 树 / 草区域：四个手摆球的中心随种子重摆（网格 1024 m 以原点为中心）
     if job.get("regions"):
@@ -112,7 +116,7 @@ def main(argv=None) -> int:
         if args.terrain:
             if not terrain_png.exists():
                 raise SystemExit("--terrain 但缺少 %s（先跑 gen_terrains.py）" % terrain_png)
-            job["terrain"] = str(terrain_png).replace("\\", "/")
+            job["terrain_png"] = str(terrain_png).replace("\\", "/")   # 键名不能叫 terrain：manifest 里 terrain 是 gen_terrains 写的地形溯源字典，会被覆盖
         for key, spec in (("rocks", args.rocks), ("trees", args.trees), ("grass", args.grass)):
             r = parse_range(spec)
             job[key] = rng.randint(*r) if r else None
@@ -135,7 +139,7 @@ def main(argv=None) -> int:
         entry = manifest["samples"].setdefault(job["name"], {})
         entry.update({**job, "hip_md5": hip_hash, "export": results.get(job["name"]),
                       "height_texture": ("res://assets/target_sv/samples/%s/height_%s.png" % (job["name"], job["name"]))
-                      if job.get("terrain") else "res://assets/target_sv/scene_height_0_1.png"})
+                      if job.get("terrain_png") else "res://assets/target_sv/scene_height_0_1.png"})
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps({"variants": len(variants), "seconds": round(time.time() - t0, 1), "manifest": str(manifest_path)}, indent=1))
     return 0
