@@ -280,6 +280,10 @@ def main(argv=None) -> int:
     if args.resume:
         ck = torch.load(args.resume, map_location=device)
         model.load_state_dict(ck["model"]); ema.load_state_dict(ck["ema"]); opt.load_state_dict(ck["opt"]); start = ck["step"]
+        # 续训换一条随机流：不重新播种的话，裁剪序列与噪声序列会从第 1 步起原样重放，
+        # 续训段等于把前 N 步见过的样本按同样顺序再喂一遍。
+        torch.manual_seed(args.seed + start)
+        sampler.gen.manual_seed(args.seed + start)
     info = {"params": n_params, "datasets": provenance, "class_weights": cw.tolist(), "class_table_hash": class_table_hash(),
             "git": git_short_hash(), "device": str(device), "args": vars(args), "frame": list(grids[0].shape)}
     (out / "train_info.json").write_text(json.dumps(info, ensure_ascii=False, indent=1), encoding="utf-8")
